@@ -338,6 +338,31 @@
       color: var(--text);
     }
     .menu-item-btn:hover { border-color: var(--accent); background: var(--accent-soft); }
+    .menu-item-btn.sold-out {
+      opacity: 0.58;
+      background: #f3ecea;
+      border-color: #e4c4c4;
+    }
+    .menu-item-btn.sold-out:hover {
+      border-color: var(--danger);
+      background: var(--danger-bg);
+    }
+    .menu-item-top {
+      width: 100%;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 4px;
+    }
+    .sold-out-badge {
+      background: var(--danger);
+      color: #fff;
+      font-size: 10.5px;
+      font-weight: 900;
+      padding: 2px 7px;
+      border-radius: 999px;
+      letter-spacing: 0.3px;
+    }
     .menu-item-cat { font-size: 11.5px; font-weight: 800; color: var(--accent); text-transform: uppercase; }
     .menu-item-name { font-size: 15.5px; font-weight: 800; margin: 3px 0; }
     .menu-item-price { font-size: 15px; font-weight: 800; color: var(--primary); }
@@ -1287,7 +1312,12 @@
 
       <!-- 3. MANAJEMEN MENU & HPP -->
       <div class="card">
-        <h3>Manajemen Menu &amp; HPP</h3>
+        <div class="flex-between">
+          <div>
+            <h3 style="margin:0;">Manajemen Menu, HPP &amp; Buka/Tutup Stok</h3>
+            <div class="text-muted">Ketuk tombol <strong>Tersedia / Habis</strong> pada tabel untuk membuka atau menutup menu saat stok habis.</div>
+          </div>
+        </div>
         <div class="grid-4 mt-1">
           <div>
             <label for="new-menu-name">Nama Menu</label>
@@ -1321,6 +1351,7 @@
               <tr>
                 <th>Menu</th>
                 <th>Kategori</th>
+                <th>Status</th>
                 <th>Harga Jual</th>
                 <th>HPP</th>
                 <th>Margin</th>
@@ -1567,15 +1598,15 @@
     const FB_CFG_KEY = 'apos_firebase_cfg_v1';
 
     const DEFAULT_MENU = [
-      { id: 'm1', name: 'Americano', category: 'Kopi', price: 16000, hpp: 5500, updatedAt: 1 },
-      { id: 'm2', name: 'Caffe Latte', category: 'Kopi', price: 20000, hpp: 7500, updatedAt: 1 },
-      { id: 'm3', name: 'Es Kopi Susu Gula Aren', category: 'Kopi', price: 18000, hpp: 6800, updatedAt: 1 },
-      { id: 'm4', name: 'Cappuccino', category: 'Kopi', price: 20000, hpp: 7500, updatedAt: 1 },
-      { id: 'm5', name: 'Matcha Latte', category: 'Non-Kopi', price: 22000, hpp: 8500, updatedAt: 1 },
-      { id: 'm6', name: 'Chocolate Signature', category: 'Non-Kopi', price: 20000, hpp: 8000, updatedAt: 1 },
-      { id: 'm7', name: 'Croissant Butter', category: 'Snack', price: 16000, hpp: 7000, updatedAt: 1 },
-      { id: 'm8', name: 'French Fries', category: 'Snack', price: 15000, hpp: 6000, updatedAt: 1 },
-      { id: 'm9', name: 'Chicken Rice Bowl', category: 'Makanan', price: 25000, hpp: 11000, updatedAt: 1 }
+      { id: 'm1', name: 'Americano', category: 'Kopi', price: 16000, hpp: 5500, available: true, updatedAt: 1 },
+      { id: 'm2', name: 'Caffe Latte', category: 'Kopi', price: 20000, hpp: 7500, available: true, updatedAt: 1 },
+      { id: 'm3', name: 'Es Kopi Susu Gula Aren', category: 'Kopi', price: 18000, hpp: 6800, available: true, updatedAt: 1 },
+      { id: 'm4', name: 'Cappuccino', category: 'Kopi', price: 20000, hpp: 7500, available: true, updatedAt: 1 },
+      { id: 'm5', name: 'Matcha Latte', category: 'Non-Kopi', price: 22000, hpp: 8500, available: true, updatedAt: 1 },
+      { id: 'm6', name: 'Chocolate Signature', category: 'Non-Kopi', price: 20000, hpp: 8000, available: true, updatedAt: 1 },
+      { id: 'm7', name: 'Croissant Butter', category: 'Snack', price: 16000, hpp: 7000, available: true, updatedAt: 1 },
+      { id: 'm8', name: 'French Fries', category: 'Snack', price: 15000, hpp: 6000, available: true, updatedAt: 1 },
+      { id: 'm9', name: 'Chicken Rice Bowl', category: 'Makanan', price: 25000, hpp: 11000, available: true, updatedAt: 1 }
     ];
 
     const DEFAULT_USERS = [
@@ -1630,6 +1661,7 @@
       orderCounterByDate: {},
       deletedMenuIds: {},
       deletedUserIds: {},
+      deletedExpenseIds: {},
       deviceCode: 'TAB1',
       activeUserId: '',
       lockOnStart: true
@@ -1666,6 +1698,7 @@
             expenses: Array.isArray(parsed.expenses) ? parsed.expenses : [],
             deletedMenuIds: (parsed.deletedMenuIds && typeof parsed.deletedMenuIds === 'object') ? parsed.deletedMenuIds : {},
             deletedUserIds: (parsed.deletedUserIds && typeof parsed.deletedUserIds === 'object') ? parsed.deletedUserIds : {},
+            deletedExpenseIds: (parsed.deletedExpenseIds && typeof parsed.deletedExpenseIds === 'object') ? parsed.deletedExpenseIds : {},
             profile: { ...DEFAULT_PROFILE, ...(parsed.profile || {}) }
           };
           if (!appState.profile.cleanReceiptV2) {
@@ -1706,7 +1739,6 @@
       clearTimeout(el._timer);
       el._timer = setTimeout(() => el.classList.remove('show'), 3200);
     }
-
 
     function escapeHtml(str) {
       return String(str ?? '')
@@ -1806,7 +1838,7 @@
       const cats = ['Semua', ...new Set(appState.menu.map(m => m.category))];
       const bar = document.getElementById('category-bar');
       bar.innerHTML = cats.map(c => `
-        <button type="button" class="btn-outline btn-sm ${currentCategory === c ? 'active' : ''}" onclick="selectCategory('${c}')">${c}</button>
+        <button type="button" class="btn-outline btn-sm ${currentCategory === c ? 'active' : ''}" onclick="selectCategory('${escapeHtml(c)}')">${escapeHtml(c)}</button>
       `).join('');
     }
 
@@ -1829,15 +1861,21 @@
         grid.innerHTML = '<div class="text-muted">Menu tidak ditemukan.</div>';
         return;
       }
-      grid.innerHTML = filtered.map(m => `
-        <button type="button" class="menu-item-btn" onclick="addToCart('${m.id}')">
-          <div>
-            <div class="menu-item-cat">${m.category}</div>
-            <div class="menu-item-name">${m.name}</div>
-          </div>
-          <div class="menu-item-price">${formatRp(m.price)}</div>
-        </button>
-      `).join('');
+      grid.innerHTML = filtered.map(m => {
+        const isSoldOut = m.available === false;
+        return `
+          <button type="button" class="menu-item-btn ${isSoldOut ? 'sold-out' : ''}" onclick="addToCart('${m.id}')">
+            <div style="width:100%;">
+              <div class="menu-item-top">
+                <span class="menu-item-cat">${escapeHtml(m.category)}</span>
+                ${isSoldOut ? '<span class="sold-out-badge">HABIS</span>' : ''}
+              </div>
+              <div class="menu-item-name">${escapeHtml(m.name)}</div>
+            </div>
+            <div class="menu-item-price">${formatRp(m.price)}</div>
+          </button>
+        `;
+      }).join('');
     }
 
     function addToCart(menuId) {
@@ -1847,6 +1885,10 @@
       }
       const item = appState.menu.find(m => m.id === menuId);
       if (!item) return;
+      if (item.available === false) {
+        showToast(`Menu "${item.name}" sedang HABIS! Buka kembali di tab Kelola jika stok sudah ada.`);
+        return;
+      }
       const existing = cart.find(c => c.menuId === menuId && !c.note);
       if (existing) {
         existing.qty += 1;
@@ -1943,7 +1985,7 @@
           <div class="cart-row">
             <div class="cart-row-top">
               <div>
-                <div style="font-weight:800; font-size:16.5px;">${c.name}</div>
+                <div style="font-weight:800; font-size:16.5px;">${escapeHtml(c.name)}</div>
                 <div class="text-muted">${formatRp(c.price)} x ${c.qty} = <strong>${formatRp(c.price * c.qty)}</strong></div>
               </div>
               <div class="cart-qty-ctrl">
@@ -2204,20 +2246,20 @@
         return `
           <div class="card" style="border-left: 6px solid ${unpaid ? 'var(--warning)' : 'var(--accent)'}; margin-bottom:0;">
             <div class="flex-between">
-              <strong style="font-size:18px;">${o.orderNumber}</strong>
+              <strong style="font-size:18px;">${escapeHtml(o.orderNumber)}</strong>
               <div class="flex-gap">
                 ${unpaid ? `<span class="badge-count" style="background:var(--danger);">BELUM LUNAS • ${formatRp(o.total)}</span>` : '<span class="badge-count" style="background:var(--success);">LUNAS</span>'}
-                <span class="badge-count">${o.orderType}</span>
+                <span class="badge-count">${escapeHtml(o.orderType)}</span>
               </div>
             </div>
             <div class="text-muted mt-1">
-              Jam: ${timeStr} • Kasir: ${o.cashierName} ${o.customerName ? '• Pelanggan: <strong>' + o.customerName + '</strong>' : ''}
+              Jam: ${timeStr} • Kasir: ${escapeHtml(o.cashierName)} ${o.customerName ? '• Pelanggan: <strong>' + escapeHtml(o.customerName) + '</strong>' : ''}
             </div>
             <div style="margin: 10px 0; border-top:1px dashed var(--border); padding-top:8px;">
               ${o.items.map(it => `
                 <div style="margin-bottom:6px; font-size:17px;">
-                  <strong>${it.qty}x ${it.name}</strong>
-                  ${it.note ? `<div style="color:var(--danger); font-weight:700; font-size:15.5px;">Catatan: ${it.note}</div>` : ''}
+                  <strong>${it.qty}x ${escapeHtml(it.name)}</strong>
+                  ${it.note ? `<div style="color:var(--danger); font-weight:700; font-size:15.5px;">Catatan: ${escapeHtml(it.note)}</div>` : ''}
                 </div>
               `).join('')}
             </div>
@@ -2308,8 +2350,11 @@
       }
 
       const now = Date.now();
+      const newExpId = 'exp_' + now + '_' + Math.random().toString(36).slice(2, 6);
+      if (appState.deletedExpenseIds) delete appState.deletedExpenseIds[newExpId];
+
       appState.expenses.unshift({
-        id: 'exp_' + now + '_' + Math.random().toString(36).slice(2, 6),
+        id: newExpId,
         dateStr,
         createdAt: now,
         updatedAt: now,
@@ -2328,7 +2373,10 @@
     }
 
     function deleteOperationalExpense(expId) {
-      appState.expenses = appState.expenses.filter(e => e.id !== expId);
+      const idStr = String(expId);
+      appState.deletedExpenseIds = appState.deletedExpenseIds || {};
+      appState.deletedExpenseIds[idStr] = Date.now();
+      appState.expenses = appState.expenses.filter(e => String(e.id) !== idStr);
       saveState();
       renderLaciTab();
       triggerBackgroundSync();
@@ -2488,19 +2536,19 @@
       const expBody = document.getElementById('expense-list-tbody');
       expBody.innerHTML = ds.filteredExpenses.map(e => `
         <tr>
-          <td>${e.dateStr}</td>
-          <td><strong>${e.category}</strong></td>
-          <td>${e.note}</td>
-          <td>${e.recordedBy || '-'}</td>
+          <td>${escapeHtml(e.dateStr)}</td>
+          <td><strong>${escapeHtml(e.category)}</strong></td>
+          <td>${escapeHtml(e.note)}</td>
+          <td>${escapeHtml(e.recordedBy || '-')}</td>
           <td style="color:var(--danger); font-weight:800;">-${formatRp(e.amount)}</td>
-          <td><button type="button" class="btn-danger btn-sm" onclick="deleteOperationalExpense('${e.id}')">Hapus</button></td>
+          <td><button type="button" class="btn-danger btn-sm" onclick="deleteOperationalExpense('${escapeHtml(e.id)}')">Hapus</button></td>
         </tr>
       `).join('') || '<tr><td colspan="6" class="text-muted">Belum ada catatan pengeluaran pada periode ini.</td></tr>';
 
       const dailyBody = document.getElementById('daily-breakdown-tbody');
       dailyBody.innerHTML = ds.dailyBreakdown.map(d => `
         <tr>
-          <td><strong>${d.dateStr}</strong></td>
+          <td><strong>${escapeHtml(d.dateStr)}</strong></td>
           <td>${d.txCount}</td>
           <td><strong>${formatRp(d.netSales)}</strong></td>
           <td>${formatRp(d.cashSales)}</td>
@@ -2513,29 +2561,49 @@
       `).join('') || '<tr><td colspan="9" class="text-muted">Belum ada data harian pada periode ini.</td></tr>';
 
       const menuPerfBody = document.getElementById('menu-performance-tbody');
-      menuPerfBody.innerHTML = ds.menuBreakdown.map(m => `
-        <tr>
-          <td><strong>${m.name}</strong></td>
-          <td>${m.category}</td>
-          <td><strong>${m.qty}</strong></td>
-          <td>${formatRp(m.revenue)}</td>
-          <td>${formatRp(m.hpp)}</td>
-          <td style="color:var(--success); font-weight:800;">${formatRp(m.profit)}</td>
-        </tr>
-      `).join('') || '<tr><td colspan="6" class="text-muted">Belum ada data penjualan menu pada periode ini.</td></tr>';
+      if (ds.menuBreakdown.length > 0) {
+        const totalMenuQty = ds.menuBreakdown.reduce((s, m) => s + m.qty, 0);
+        const totalMenuRev = ds.menuBreakdown.reduce((s, m) => s + m.revenue, 0);
+        const totalMenuHpp = ds.menuBreakdown.reduce((s, m) => s + m.hpp, 0);
+        const totalMenuProfit = ds.menuBreakdown.reduce((s, m) => s + m.profit, 0);
+
+        const rowsHtml = ds.menuBreakdown.map(m => `
+          <tr>
+            <td><strong>${escapeHtml(m.name)}</strong></td>
+            <td>${escapeHtml(m.category)}</td>
+            <td><strong>${m.qty}</strong></td>
+            <td>${formatRp(m.revenue)}</td>
+            <td>${formatRp(m.hpp)}</td>
+            <td style="color:var(--success); font-weight:800;">${formatRp(m.profit)}</td>
+          </tr>
+        `).join('');
+
+        const totalRowHtml = `
+          <tr style="background: var(--bg-soft); font-weight: 900; border-top: 2px solid var(--primary);">
+            <td colspan="2" style="color: var(--primary);">TOTAL SEMUA PRODUK</td>
+            <td style="color: var(--primary); font-size: 15.5px;">${totalMenuQty}</td>
+            <td>${formatRp(totalMenuRev)}</td>
+            <td>${formatRp(totalMenuHpp)}</td>
+            <td style="color: var(--success);">${formatRp(totalMenuProfit)}</td>
+          </tr>
+        `;
+        menuPerfBody.innerHTML = rowsHtml + totalRowHtml;
+      } else {
+        menuPerfBody.innerHTML = '<tr><td colspan="6" class="text-muted">Belum ada data penjualan menu pada periode ini.</td></tr>';
+      }
 
       const tbody = document.getElementById('tx-history-tbody');
       tbody.innerHTML = ds.filteredOrders.map(o => {
         const dt = new Date(o.createdAt).toLocaleString('id-ID', { day:'2-digit', month:'2-digit', hour:'2-digit', minute:'2-digit' });
         return `
           <tr style="${o.voided ? 'opacity:0.55; background:var(--danger-bg);' : ''}">
-            <td><strong>${o.orderNumber}</strong></td>
+            <td><strong>${escapeHtml(o.orderNumber)}</strong></td>
             <td>${dt}</td>
-            <td>${o.orderType}</td>
-            <td>${o.cashierName}</td>
-            <td>${o.payMethod}</td>
+            <td>${escapeHtml(o.orderType)}</td>
+            <td>${escapeHtml(o.cashierName)}</td>
+            <td>${escapeHtml(o.payMethod)}</td>
             <td><strong>${formatRp(o.total)}</strong></td>
-            <td>${o.voided ? '<span style="color:var(--danger);font-weight:800;">VOID</span>' : (isOrderUnpaid(o) ? '<span style="color:var(--warning);font-weight:800;">BELUM LUNAS</span>' : o.kitchenStatus)}</td>
+            <td>${o.voided ? '<span style="color:var(--danger);font-weight:800;">VOID</span>' : (isOrderUnpaid(o) ? '<span style="color:var(--warning);font-weight:800;">BELUM LUNAS</span>' : escapeHtml(o.kitchenStatus))}</td>
             <td>
               <div class="flex-gap">
                 ${isOrderUnpaid(o) ? `<button type="button" class="btn-success btn-sm" onclick="openSettleOrderModal('${o.id}')">Lunasi</button>` : ''}
@@ -2551,11 +2619,11 @@
       voidBody.innerHTML = appState.voidLogs.map(v => `
         <tr>
           <td>${new Date(v.voidedAt).toLocaleString('id-ID')}</td>
-          <td><strong>${v.orderNumber}</strong></td>
+          <td><strong>${escapeHtml(v.orderNumber)}</strong></td>
           <td>${formatRp(v.total)}</td>
-          <td>${v.cashierName}</td>
-          <td>${v.authorizedBy}</td>
-          <td>${v.reason}</td>
+          <td>${escapeHtml(v.cashierName)}</td>
+          <td>${escapeHtml(v.authorizedBy)}</td>
+          <td>${escapeHtml(v.reason)}</td>
         </tr>
       `).join('') || '<tr><td colspan="6" class="text-muted">Belum ada riwayat pembatalan (void).</td></tr>';
     }
@@ -3023,6 +3091,16 @@
       ds.menuBreakdown.forEach(m => {
         menuRows.push([m.name, m.category, m.qty, m.revenue, m.hpp, m.profit]);
       });
+      if (ds.menuBreakdown.length > 0) {
+        menuRows.push([
+          'TOTAL SEMUA PRODUK',
+          '',
+          ds.menuBreakdown.reduce((s, m) => s + m.qty, 0),
+          ds.menuBreakdown.reduce((s, m) => s + m.revenue, 0),
+          ds.menuBreakdown.reduce((s, m) => s + m.hpp, 0),
+          ds.menuBreakdown.reduce((s, m) => s + m.profit, 0)
+        ]);
+      }
       const wsMenu = XLSX.utils.aoa_to_sheet(menuRows);
       wsMenu['!cols'] = [{ wch: 28 }, { wch: 16 }, { wch: 14 }, { wch: 18 }, { wch: 16 }, { wch: 18 }];
       XLSX.utils.book_append_sheet(wb, wsMenu, 'Penjualan Per Menu');
@@ -3822,10 +3900,16 @@
       menuBody.innerHTML = appState.menu.map(m => {
         const margin = (m.price || 0) - (m.hpp || 0);
         const pct = m.price > 0 ? Math.round((margin / m.price) * 100) : 0;
+        const isAvailable = m.available !== false;
         return `
-          <tr>
-            <td><strong>${m.name}</strong></td>
-            <td>${m.category}</td>
+          <tr style="${!isAvailable ? 'background: var(--danger-bg);' : ''}">
+            <td><strong>${escapeHtml(m.name)}</strong></td>
+            <td>${escapeHtml(m.category)}</td>
+            <td>
+              <button type="button" class="btn-sm ${isAvailable ? 'btn-success' : 'btn-danger'}" onclick="toggleMenuAvailability('${m.id}')">
+                ${isAvailable ? '● Tersedia' : '✕ Habis'}
+              </button>
+            </td>
             <td>${formatRp(m.price)}</td>
             <td>${formatRp(m.hpp || 0)}</td>
             <td>${formatRp(margin)} (${pct}%)</td>
@@ -3844,8 +3928,8 @@
         const activePerms = Object.entries(u.perms || {}).filter(([, v]) => v).map(([k]) => k.toUpperCase()).join(', ');
         return `
           <tr>
-            <td><strong>${u.name}</strong></td>
-            <td>${u.role}</td>
+            <td><strong>${escapeHtml(u.name)}</strong></td>
+            <td>${escapeHtml(u.role)}</td>
             <td>${'•'.repeat(String(u.pin || '1234').length)}</td>
             <td>${activePerms}</td>
             <td>
@@ -3857,6 +3941,18 @@
           </tr>
         `;
       }).join('');
+    }
+
+    function toggleMenuAvailability(menuId) {
+      const item = appState.menu.find(m => m.id === menuId);
+      if (!item) return;
+      item.available = (item.available === false) ? true : false;
+      item.updatedAt = Date.now();
+      saveState();
+      renderKelolaTab();
+      renderMenuGrid();
+      triggerBackgroundSync();
+      showToast(item.available ? `Menu "${item.name}" dibuka (Tersedia).` : `Menu "${item.name}" ditutup (HABIS).`);
     }
 
     function openEditUserPinModal(userId) {
@@ -3947,6 +4043,7 @@
         category,
         price,
         hpp,
+        available: true,
         updatedAt: Date.now()
       });
       document.getElementById('new-menu-name').value = '';
@@ -4118,7 +4215,8 @@
           appState = {
             ...appState,
             ...parsed,
-            expenses: Array.isArray(parsed.expenses) ? parsed.expenses : []
+            expenses: Array.isArray(parsed.expenses) ? parsed.expenses : [],
+            deletedExpenseIds: (parsed.deletedExpenseIds && typeof parsed.deletedExpenseIds === 'object') ? parsed.deletedExpenseIds : {}
           };
           saveState();
           updateHeaderUI();
@@ -4249,6 +4347,7 @@
       } else if (pinModalContext.mode === 'reset') {
         appState.orders = [];
         appState.expenses = [];
+        appState.deletedExpenseIds = {};
         appState.voidLogs = [];
         appState.orderCounterByDate = {};
         appState.openingCashByDate = {};
@@ -4446,13 +4545,14 @@
 
           appState.deletedMenuIds = mergeDeletedMaps(appState.deletedMenuIds, remote.deletedMenuIds);
           appState.deletedUserIds = mergeDeletedMaps(appState.deletedUserIds, remote.deletedUserIds);
+          appState.deletedExpenseIds = mergeDeletedMaps(appState.deletedExpenseIds, remote.deletedExpenseIds);
 
           appState.menu = mergeByIdAndUpdatedAt(appState.menu, remote.menu, appState.deletedMenuIds);
           appState.users = mergeByIdAndUpdatedAt(appState.users, remote.users, appState.deletedUserIds);
           appState.orders = mergeByIdAndUpdatedAt(appState.orders, remote.orders)
             .sort((a, b) => b.createdAt - a.createdAt)
             .slice(0, 1000);
-          appState.expenses = mergeByIdAndUpdatedAt(appState.expenses, remote.expenses)
+          appState.expenses = mergeByIdAndUpdatedAt(appState.expenses, remote.expenses, appState.deletedExpenseIds)
             .sort((a, b) => b.createdAt - a.createdAt)
             .slice(0, 1000);
           appState.voidLogs = mergeByIdAndUpdatedAt(appState.voidLogs, remote.voidLogs)
@@ -4467,6 +4567,7 @@
           users: appState.users,
           deletedMenuIds: appState.deletedMenuIds || {},
           deletedUserIds: appState.deletedUserIds || {},
+          deletedExpenseIds: appState.deletedExpenseIds || {},
           orders: appState.orders.slice(0, 1000),
           expenses: (appState.expenses || []).slice(0, 1000),
           voidLogs: appState.voidLogs,
