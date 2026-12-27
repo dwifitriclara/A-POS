@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>A POS — Kasir &amp; Dapur</title>
+  <title>A POS — Kasir &amp; Dapur (v2.3)</title>
   <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
   <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
   <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
@@ -695,6 +695,7 @@
     </div>
     <div class="topbar-right">
       <span class="sync-pill" id="sync-status-pill">● Mode Lokal</span>
+      <span class="user-chip" id="active-shift-label" style="background: rgba(184,107,53,0.32);">Shift: Tutup</span>
       <span class="user-chip" id="active-user-label">Terkunci</span>
       <button type="button" class="btn-accent btn-sm" onclick="openSwitchUserModal(false)">Ganti Akun</button>
     </div>
@@ -746,6 +747,29 @@
               <input type="text" id="customer-name" placeholder="Contoh: Meja 4 / Budi" />
             </div>
           </div>
+
+          <details class="mt-1" id="susulan-details" style="background: var(--bg-soft); padding: 8px 10px; border-radius: 10px; border: 1px solid var(--border);">
+            <summary style="font-weight: 700; font-size: 13px; color: var(--primary); cursor: pointer;">
+              + Input Pesanan Susulan / Backdate (Rekonsiliasi Excel — Langsung Selesai)
+            </summary>
+            <div class="text-muted mt-1" style="font-size: 12.5px;">
+              Jika tanggal diisi, pesanan <strong>tidak masuk Dapur</strong>, <strong>tidak cetak struk dapur</strong>, tidak menempel ke shift aktif, dan langsung berstatus <strong>SELESAI</strong>.
+            </div>
+            <div class="grid-2 mt-1">
+              <div>
+                <label for="order-date-override">Tanggal Pesanan (Backdate)</label>
+                <input type="date" id="order-date-override" style="min-height: 38px; font-size: 14px;" oninput="syncSusulanCheckoutButton()" />
+              </div>
+              <div>
+                <label for="order-time-override">Jam (Opsional)</label>
+                <input type="time" id="order-time-override" style="min-height: 38px; font-size: 14px;" />
+              </div>
+            </div>
+            <div class="mt-1">
+              <label for="custom-order-no-input">Custom No. Pesanan (Kosongkan jika otomatis)</label>
+              <input type="text" id="custom-order-no-input" placeholder="Contoh: SGH-20261227-0015" style="min-height: 38px; font-size: 14px; text-transform: uppercase;" />
+            </div>
+          </details>
 
           <div id="cart-list" class="mt-2"></div>
 
@@ -852,15 +876,25 @@
           <button type="button" class="btn-outline btn-sm" onclick="exportLaciCSV()">Export CSV</button>
         </div>
 
-        <!-- MODAL AWAL LACI (HARIAN) -->
-        <div id="opening-cash-box" class="mt-2" style="background: var(--bg-soft); padding: 12px; border-radius: 10px;">
+        <!-- SHIFT / OPEN & TUTUP KASIR (PER SHIFT) -->
+        <div id="opening-cash-box" class="mt-2" style="background: var(--bg-soft); padding: 14px; border-radius: 12px; border: 1.5px solid var(--border);">
           <div class="flex-between">
             <div>
-              <strong>Modal Awal Laci Kas (Uang Kembalian Awal)</strong>
-              <div class="text-muted">Digunakan untuk menghitung estimasi uang fisik di laci hari ini.</div>
+              <strong style="font-size:16px; color:var(--primary);">Sesi Shift Kasir (Open &amp; Tutup Kasir)</strong>
+              <div class="text-muted" id="shift-status-summary">Belum ada shift aktif. Pesanan lewat jam 00.00 akan otomatis mengikuti tanggal bisnis shift aktif.</div>
             </div>
             <div class="flex-gap">
-              <input type="number" id="opening-cash-input" value="0" min="0" style="max-width: 170px;" />
+              <button type="button" class="btn-success btn-sm" id="btn-open-shift-modal" onclick="openShiftModal()">Open Kasir</button>
+              <button type="button" class="btn-danger btn-sm" id="btn-close-shift-modal" onclick="openCloseShiftModal()">Tutup Kasir</button>
+            </div>
+          </div>
+          <div class="flex-between mt-2" style="padding-top:10px; border-top:1px dashed var(--border);">
+            <div>
+              <strong>Modal Awal Laci Kas (Uang Kembalian Awal)</strong>
+              <div class="text-muted">Default Rp 265.000 — tersimpan per tanggal bisnis / shift aktif.</div>
+            </div>
+            <div class="flex-gap">
+              <input type="number" id="opening-cash-input" value="265000" min="0" style="max-width: 170px;" />
               <button type="button" class="btn-primary btn-sm" onclick="saveOpeningCash()">Simpan Modal</button>
             </div>
           </div>
@@ -1030,6 +1064,35 @@
               </tr>
             </thead>
             <tbody id="tx-history-tbody"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <!-- REKAP SHIFT / TUTUP KASIR -->
+      <div class="card">
+        <div class="flex-between">
+          <h3 style="margin:0;">Rekap Shift &amp; Tutup Kasir (Rekonsiliasi Cash &amp; QRIS)</h3>
+          <button type="button" class="btn-outline btn-sm" onclick="openShiftModal()">+ Open Shift Baru</button>
+        </div>
+        <div class="table-wrap mt-1">
+          <table>
+            <thead>
+              <tr>
+                <th>Tgl Bisnis</th>
+                <th>Owner</th>
+                <th>Karyawan</th>
+                <th>Modal Awal</th>
+                <th>Cash Sistem</th>
+                <th>Cash Fisik</th>
+                <th>QR Sistem</th>
+                <th>QR Masuk</th>
+                <th>Pengeluaran</th>
+                <th>Selisih Total</th>
+                <th>Status</th>
+                <th>Catatan</th>
+              </tr>
+            </thead>
+            <tbody id="shift-history-tbody"></tbody>
           </table>
         </div>
       </div>
@@ -1231,7 +1294,7 @@
           <span class="sync-pill" id="cloud-panel-badge">● Mode Lokal</span>
         </div>
         <p class="text-muted mt-1">
-          Hubungkan dengan Email Owner agar seluruh data transaksi, pengeluaran, menu, logo, QRIS, dan laporan tersinkron <strong>real-time 2-arah</strong> ke HP/Web Owner di mana saja.
+          Hubungkan dengan Email Owner agar seluruh data transaksi, pengeluaran, menu, logo, QRIS, dan laporan tersinkron <strong>real-time 2-arah</strong> per bulan (bebas limit 1 MB &amp; &gt;1.000 item).
         </p>
 
         <div class="grid-2 mt-1">
@@ -1240,6 +1303,14 @@
             <div class="flex-gap">
               <input type="text" id="device-code-input" value="TAB1" maxlength="6" style="max-width: 140px; text-transform: uppercase;" />
               <button type="button" class="btn-outline btn-sm" onclick="saveDeviceCode()">Simpan Kode</button>
+            </div>
+            <div class="mt-2">
+              <label for="custom-prefix-input">Prefix No. Pesanan Custom Per Toko (mis. SGH / SEG / STR)</label>
+              <div class="flex-gap">
+                <input type="text" id="custom-prefix-input" placeholder="Otomatis dari nama toko" maxlength="10" style="max-width: 190px; text-transform: uppercase;" oninput="updatePrefixPreview()" />
+                <button type="button" class="btn-primary btn-sm" onclick="saveCustomOrderPrefix()">Simpan Prefix</button>
+              </div>
+              <div class="text-muted mt-1" id="prefix-preview-label" style="font-size: 12.5px;">Contoh: POS-TAB1-20261227-0001</div>
             </div>
           </div>
           <div>
@@ -1425,6 +1496,7 @@
         <h3>Backup Manual &amp; Reset Data</h3>
         <div class="flex-gap mt-1">
           <button type="button" class="btn-outline" onclick="exportBackupJSON()">Download Backup (.json)</button>
+          <button type="button" class="btn-outline" onclick="exportCurrentMonthBackupJSON()">Backup Bulan Ini (.json)</button>
           <label class="file-upload-label" style="background: var(--accent);">
             <span>Restore Backup (.json)</span>
             <input type="file" id="restore-json-input" accept=".json,application/json" onclick="this.value=''" onchange="handleRestoreJSON(event)" />
@@ -1536,42 +1608,52 @@
     </div>
   </div>
 
-  <!-- ==================== MODAL PELUNASAN OPEN BILL / BAYAR NANTI ==================== -->
+  <!-- ==================== MODAL PELUNASAN OPEN BILL / SPLIT BILL HYBRID ==================== -->
   <div class="modal-backdrop" id="settle-order-modal">
-    <div class="modal-box">
-      <h3 style="color: var(--primary);">Pelunasan Pesanan (Bayar Nanti)</h3>
-      <p id="settle-order-info" style="font-weight: 700; font-size: 16.5px;"></p>
+    <div class="modal-box" style="max-width: 500px;">
+      <div class="flex-between">
+        <h3 style="color: var(--primary); margin:0;">Pelunasan &amp; Split Bill</h3>
+        <button type="button" class="btn-outline btn-sm" onclick="selectAllSplitItems()">Bayar Semua</button>
+      </div>
+      <p id="settle-order-info" style="font-weight: 700; font-size: 15.5px; margin-top:8px;"></p>
 
-      <div class="mt-1">
-        <label>Pilih Metode Pelunasan</label>
-        <div class="flex-gap">
-          <button type="button" class="btn-outline active" style="flex:1;" id="settle-method-cash" onclick="setSettleMethod('TUNAI')">TUNAI</button>
-          <button type="button" class="btn-outline" style="flex:1;" id="settle-method-qris" onclick="setSettleMethod('QRIS')">QRIS</button>
+      <div id="split-items-list" class="mt-1" style="max-height: 220px; overflow-y: auto; border: 1px solid var(--border); border-radius: 10px; padding: 8px; background: var(--bg-soft);"></div>
+
+      <div class="summary-row mt-2" style="font-weight: 900; font-size: 17px; color: var(--primary);">
+        <span>Total Dipilih / Dibayar:</span>
+        <span id="split-selected-total">Rp 0</span>
+      </div>
+
+      <div class="grid-2 mt-1">
+        <div>
+          <label for="split-cash-amount">Bayar Cash (Rp)</label>
+          <input type="number" id="split-cash-amount" min="0" value="0" oninput="onSplitMixedInput('cash')" />
+        </div>
+        <div>
+          <label for="split-qris-amount">Bayar QRIS (Rp)</label>
+          <input type="number" id="split-qris-amount" min="0" value="0" oninput="onSplitMixedInput('qris')" />
         </div>
       </div>
 
-      <div id="settle-cash-panel" class="mt-2" style="background: var(--bg-soft); padding: 12px; border-radius: 10px;">
-        <label for="settle-cash-received">Uang Diterima (Rp)</label>
-        <input type="number" id="settle-cash-received" placeholder="0" oninput="updateSettleChangeDisplay()" />
-        <div class="flex-gap mt-1">
-          <button type="button" class="btn-outline btn-sm" onclick="setExactSettleCash()">Uang Pas</button>
-          <button type="button" class="btn-outline btn-sm" onclick="addSettleCashNominal(20000)">+20rb</button>
-          <button type="button" class="btn-outline btn-sm" onclick="addSettleCashNominal(50000)">+50rb</button>
-          <button type="button" class="btn-outline btn-sm" onclick="addSettleCashNominal(100000)">+100rb</button>
-        </div>
-        <div class="summary-row mt-1" style="font-weight: 800; font-size: 19px;">
-          <span>Kembalian:</span>
-          <span id="settle-change-label" style="color: var(--success);">Rp 0</span>
-        </div>
+      <div class="flex-gap mt-1">
+        <button type="button" class="btn-outline btn-sm" onclick="setSplitAllCash()">Full Cash</button>
+        <button type="button" class="btn-outline btn-sm" onclick="setSplitAllQris()">Full QRIS</button>
+        <button type="button" class="btn-outline btn-sm" onclick="addSplitCashNominal(20000)">Cash +20rb</button>
+        <button type="button" class="btn-outline btn-sm" onclick="addSplitCashNominal(50000)">Cash +50rb</button>
       </div>
 
-      <div id="settle-qris-panel" class="mt-2" style="display:none; background: var(--bg-soft); padding: 12px; border-radius: 10px; text-align:center;">
+      <div id="settle-qris-panel" class="mt-2" style="display:none; background: var(--bg-soft); padding: 10px; border-radius: 10px; text-align:center;">
         <div id="settle-qris-preview"></div>
+      </div>
+
+      <div class="summary-row mt-1" style="font-weight: 800; font-size: 16px;">
+        <span>Kembalian Cash:</span>
+        <span id="settle-change-label" style="color: var(--success);">Rp 0</span>
       </div>
 
       <div class="flex-gap mt-2" style="justify-content: flex-end;">
         <button type="button" class="btn-outline btn-sm" onclick="closeSettleOrderModal()">Batal</button>
-        <button type="button" class="btn-success" onclick="confirmSettleOrder()">Konfirmasi Lunas</button>
+        <button type="button" class="btn-success" onclick="confirmSettleOrder()">Simpan Pembayaran</button>
       </div>
     </div>
   </div>
@@ -1581,10 +1663,75 @@
     <div class="modal-box" style="text-align:center;">
       <h2 style="color: var(--success);">Pembayaran Berhasil!</h2>
       <p id="post-pay-info" style="font-size: 17px; font-weight: 700;"></p>
-      <p class="text-muted">Struk dapur sudah dikirim otomatis ke antrean &amp; printer.</p>
+      <p class="text-muted" id="post-pay-sub">Struk dapur sudah dikirim otomatis ke antrean &amp; printer.</p>
       <div class="grid-2 mt-2">
         <button type="button" class="btn-primary" onclick="printLastCustomerReceipt()">Cetak Struk Pelanggan</button>
         <button type="button" class="btn-outline" onclick="closePostPayModal()">Selesai (Tanpa Struk)</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== MODAL OPEN KASIR (SHIFT) ==================== -->
+  <div class="modal-backdrop" id="open-shift-modal">
+    <div class="modal-box">
+      <h3 style="color: var(--primary);">Open Kasir (Mulai Shift Baru)</h3>
+      <p class="text-muted">Transaksi hingga tutup kasir (termasuk lewat jam 00.00) akan masuk ke tanggal bisnis shift ini.</p>
+      <div class="mt-1">
+        <label for="shift-business-date">Tanggal Bisnis Shift</label>
+        <input type="date" id="shift-business-date" />
+      </div>
+      <div class="grid-2 mt-1">
+        <div>
+          <label for="shift-owner-select">Owner Bertugas</label>
+          <select id="shift-owner-select">
+            <option value="Sena">Sena</option>
+            <option value="Three">Three</option>
+            <option value="Owner">Owner</option>
+          </select>
+        </div>
+        <div>
+          <label for="shift-staff-input">Karyawan Jaga</label>
+          <input type="text" id="shift-staff-input" placeholder="Contoh: Kasir 1" />
+        </div>
+      </div>
+      <div class="mt-1">
+        <label for="shift-opening-cash-input">Modal Awal Laci Cash (Rp)</label>
+        <input type="number" id="shift-opening-cash-input" value="265000" min="0" />
+      </div>
+      <div class="flex-gap mt-2" style="justify-content:flex-end;">
+        <button type="button" class="btn-outline btn-sm" onclick="closeOpenShiftModal()">Batal</button>
+        <button type="button" class="btn-success" onclick="confirmOpenShift()">Buka Kasir Sekarang</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== MODAL TUTUP KASIR (REKONSILIASI) ==================== -->
+  <div class="modal-backdrop" id="close-shift-modal">
+    <div class="modal-box" style="max-width: 480px;">
+      <h3 style="color: var(--danger);">Tutup Kasir &amp; Rekonsiliasi Shift</h3>
+      <div id="close-shift-summary" class="mt-1" style="background: var(--bg-soft); padding: 12px; border-radius: 10px; font-size: 14px;"></div>
+
+      <div class="grid-2 mt-2">
+        <div>
+          <label for="close-cash-physical">Uang Cash Fisik di Laci (di luar modal)</label>
+          <input type="number" id="close-cash-physical" min="0" value="0" oninput="updateCloseShiftRecon()" />
+        </div>
+        <div>
+          <label for="close-qr-actual">Total QRIS Masuk (Mutasi)</label>
+          <input type="number" id="close-qr-actual" min="0" value="0" oninput="updateCloseShiftRecon()" />
+        </div>
+      </div>
+
+      <div id="close-shift-recon-box" class="mt-2" style="background: var(--accent-soft); padding: 12px; border-radius: 10px; font-size: 14px;"></div>
+
+      <div class="mt-2">
+        <label for="close-shift-note">Catatan Selisih / Offset Cash-QRIS</label>
+        <input type="text" id="close-shift-note" placeholder="Contoh: Pelanggan pindah QR ke Cash / Selisih receh" />
+      </div>
+
+      <div class="flex-gap mt-2" style="justify-content:flex-end;">
+        <button type="button" class="btn-outline btn-sm" onclick="closeCloseShiftModal()">Batal</button>
+        <button type="button" class="btn-danger" onclick="confirmCloseShift()">Konfirmasi Tutup Kasir</button>
       </div>
     </div>
   </div>
@@ -1635,6 +1782,8 @@
       social: '@kedaianda',
       footer1: 'Terima kasih sudah singgah!',
       footer2: 'Selamat menikmati pesanan Anda',
+      customOrderPrefix: '',
+      orderPrefixByBranch: {},
       printMethod: 'bluetooth',
       paperSize: '58mm',
       receiptFontMode: 'FONT_A',
@@ -1659,6 +1808,8 @@
       voidLogs: [],
       openingCashByDate: {},
       orderCounterByDate: {},
+      shifts: [],
+      activeShiftId: '',
       deletedMenuIds: {},
       deletedUserIds: {},
       deletedExpenseIds: {},
@@ -1759,12 +1910,23 @@
       return String(n).replace(/\B(?=(\d{3})+(?!\d))/g, '.');
     }
 
-    function getTodayStr() {
+    function getCalendarTodayStr() {
       const d = new Date();
       const y = d.getFullYear();
       const m = String(d.getMonth() + 1).padStart(2, '0');
       const day = String(d.getDate()).padStart(2, '0');
       return `${y}-${m}-${day}`;
+    }
+
+    function getActiveShift() {
+      if (!appState.activeShiftId || !Array.isArray(appState.shifts)) return null;
+      return appState.shifts.find(s => s.id === appState.activeShiftId && s.status === 'OPEN') || null;
+    }
+
+    function getTodayStr() {
+      const activeShift = getActiveShift();
+      if (activeShift && activeShift.businessDate) return activeShift.businessDate;
+      return getCalendarTodayStr();
     }
 
     function getThisMonthStr() {
@@ -1803,6 +1965,13 @@
 
       const user = getActiveUser();
       document.getElementById('active-user-label').textContent = `${user.name} (${user.role})`;
+      const shift = getActiveShift();
+      const shiftEl = document.getElementById('active-shift-label');
+      if (shiftEl) {
+        shiftEl.textContent = shift
+          ? `Shift: ${shift.businessDate} (${shift.ownerName})`
+          : 'Shift: Belum Open';
+      }
 
       const activeOrdersCount = appState.orders.filter(o => !o.voided && o.kitchenStatus !== 'SELESAI').length;
       document.getElementById('dapur-badge').textContent = activeOrdersCount;
@@ -1945,10 +2114,7 @@
       document.getElementById('qris-panel').style.display = method === 'QRIS' ? 'block' : 'none';
       document.getElementById('later-panel').style.display = method === 'BAYAR NANTI' ? 'block' : 'none';
 
-      const submitBtn = document.getElementById('checkout-submit-btn');
-      if (submitBtn) {
-        submitBtn.textContent = method === 'BAYAR NANTI' ? 'Simpan Open Bill & Kirim Dapur' : 'Bayar & Kirim ke Dapur';
-      }
+      syncSusulanCheckoutButton();
 
       if (method === 'QRIS') {
         const box = document.getElementById('qris-cashier-preview');
@@ -2033,23 +2199,90 @@
       document.getElementById('customer-name').value = '';
       document.getElementById('discount-input').value = 0;
       document.getElementById('cash-received').value = '';
+      const dEl = document.getElementById('order-date-override');
+      const tEl = document.getElementById('order-time-override');
+      const nEl = document.getElementById('custom-order-no-input');
+      if (dEl) dEl.value = '';
+      if (tEl) tEl.value = '';
+      if (nEl) nEl.value = '';
+      syncSusulanCheckoutButton();
       renderCart();
     }
 
-    function generateOrderNumber() {
-      const today = getTodayStr();
-      const compactDate = today.replace(/-/g, '');
-      const nextSeq = (appState.orderCounterByDate[today] || 0) + 1;
-      appState.orderCounterByDate[today] = nextSeq;
-
-      const shop = (appState.profile.shopName || 'A POS').trim();
+    function getEffectiveOrderPrefix() {
+      const p = appState.profile || {};
+      const branchKey = (p.branchName || 'Cabang Utama').trim().toUpperCase();
+      const byBranch = (p.orderPrefixByBranch && typeof p.orderPrefixByBranch === 'object') ? p.orderPrefixByBranch : {};
+      if (byBranch[branchKey]) return String(byBranch[branchKey]).toUpperCase().replace(/[^A-Z0-9-]/g, '');
+      if (p.customOrderPrefix && String(p.customOrderPrefix).trim()) {
+        return String(p.customOrderPrefix).trim().toUpperCase().replace(/[^A-Z0-9-]/g, '');
+      }
+      const shop = (p.shopName || 'A POS').trim();
       let prefix = 'POS';
       if (shop.toUpperCase() !== 'A POS') {
         const letters = shop.replace(/[^A-Za-z]/g, '').toUpperCase();
         if (letters.length >= 2) prefix = letters.slice(0, 3);
       }
+      return prefix;
+    }
+
+    function updatePrefixPreview() {
+      const inp = document.getElementById('custom-prefix-input');
+      const lbl = document.getElementById('prefix-preview-label');
+      if (!lbl) return;
+      const raw = inp ? inp.value.trim().toUpperCase().replace(/[^A-Z0-9-]/g, '') : '';
+      const pref = raw || getEffectiveOrderPrefix();
+      const dev = (appState.deviceCode || 'TAB1').toUpperCase();
+      const compactDate = getTodayStr().replace(/-/g, '');
+      lbl.textContent = `Contoh: ${pref}-${dev}-${compactDate}-0001`;
+    }
+
+    function saveCustomOrderPrefix() {
+      const inp = document.getElementById('custom-prefix-input');
+      if (!inp) return;
+      const cleaned = inp.value.trim().toUpperCase().replace(/[^A-Z0-9-]/g, '');
+      appState.profile.customOrderPrefix = cleaned;
+      const branchKey = (appState.profile.branchName || 'Cabang Utama').trim().toUpperCase();
+      if (!appState.profile.orderPrefixByBranch || typeof appState.profile.orderPrefixByBranch !== 'object') {
+        appState.profile.orderPrefixByBranch = {};
+      }
+      if (cleaned) {
+        appState.profile.orderPrefixByBranch[branchKey] = cleaned;
+      } else {
+        delete appState.profile.orderPrefixByBranch[branchKey];
+      }
+      appState.profile.updatedAt = Date.now();
+      inp.value = cleaned;
+      saveState();
+      updatePrefixPreview();
+      triggerBackgroundSync();
+      showToast(cleaned ? `Prefix toko "${branchKey}" disimpan: ${cleaned}` : 'Prefix dikembalikan ke otomatis.');
+    }
+
+    function generateOrderNumber(dateOverride) {
+      const targetDate = (dateOverride && /^\d{4}-\d{2}-\d{2}$/.test(dateOverride)) ? dateOverride : getTodayStr();
+      const compactDate = targetDate.replace(/-/g, '');
+      appState.orderCounterByDate = appState.orderCounterByDate || {};
+      const nextSeq = (appState.orderCounterByDate[targetDate] || 0) + 1;
+      appState.orderCounterByDate[targetDate] = nextSeq;
+
+      const prefix = getEffectiveOrderPrefix();
       const dev = (appState.deviceCode || 'TAB1').toUpperCase();
       return `${prefix}-${dev}-${compactDate}-${String(nextSeq).padStart(4, '0')}`;
+    }
+
+    function syncSusulanCheckoutButton() {
+      const submitBtn = document.getElementById('checkout-submit-btn');
+      if (!submitBtn) return;
+      const dEl = document.getElementById('order-date-override');
+      const isSusulan = Boolean(dEl && /^\d{4}-\d{2}-\d{2}$/.test((dEl.value || '').trim()));
+      if (isSusulan) {
+        submitBtn.textContent = 'Simpan Pesanan Susulan (Langsung Selesai)';
+      } else if (payMethod === 'BAYAR NANTI') {
+        submitBtn.textContent = 'Simpan Open Bill & Kirim Dapur';
+      } else {
+        submitBtn.textContent = 'Bayar & Kirim ke Dapur';
+      }
     }
 
     function processCheckout() {
@@ -2077,12 +2310,35 @@
 
       const user = getActiveUser();
       const now = Date.now();
+      const dateOverrideEl = document.getElementById('order-date-override');
+      const timeOverrideEl = document.getElementById('order-time-override');
+      const customNoEl = document.getElementById('custom-order-no-input');
+
+      const rawDateOverride = dateOverrideEl ? (dateOverrideEl.value || '').trim() : '';
+      const rawTimeOverride = timeOverrideEl ? (timeOverrideEl.value || '').trim() : '';
+      const rawCustomNo = customNoEl ? (customNoEl.value || '').trim().toUpperCase() : '';
+
+      const isSusulan = /^\d{4}-\d{2}-\d{2}$/.test(rawDateOverride);
+      const orderDateStr = isSusulan ? rawDateOverride : getTodayStr();
+      let orderCreatedAt = now;
+      if (isSusulan) {
+        const timePart = /^\d{2}:\d{2}$/.test(rawTimeOverride) ? rawTimeOverride : '12:00';
+        const parsedTs = new Date(`${orderDateStr}T${timePart}:00`).getTime();
+        if (!Number.isNaN(parsedTs)) orderCreatedAt = parsedTs;
+      }
+
+      const finalOrderNumber = rawCustomNo ? rawCustomNo : generateOrderNumber(orderDateStr);
+      const activeShiftObj = getActiveShift();
+      const orderShiftId = (!isSusulan && activeShiftObj) ? activeShiftObj.id : '';
+
       const orderObj = {
         id: 'ord_' + now + '_' + Math.random().toString(36).slice(2, 6),
-        orderNumber: generateOrderNumber(),
-        dateStr: getTodayStr(),
-        createdAt: now,
+        orderNumber: finalOrderNumber,
+        dateStr: orderDateStr,
+        createdAt: orderCreatedAt,
         updatedAt: now,
+        shiftId: orderShiftId,
+        isSusulan,
         orderType,
         customerName: (document.getElementById('customer-name').value || '').trim(),
         cashierName: user.name,
@@ -2094,7 +2350,7 @@
         total,
         cashReceived,
         change,
-        kitchenStatus: 'PROSES',
+        kitchenStatus: isSusulan ? 'SELESAI' : 'PROSES',
         voided: false
       };
 
@@ -2102,15 +2358,24 @@
       saveState();
       updateHeaderUI();
 
-      // Auto cetak struk dapur saat pesanan masuk (jika bridge Bluetooth APK aktif)
-      if (window.AndroidPrinter && typeof window.AndroidPrinter.printRawBase64 === 'function') {
-        printReceiptOrder(orderObj, 'KITCHEN');
-      } else {
-        updateReceiptTextAndVisibilitySync(orderObj, 'KITCHEN');
+      const postPaySub = document.getElementById('post-pay-sub');
+      if (!isSusulan) {
+        // Auto cetak struk dapur saat pesanan masuk (jika bridge Bluetooth APK aktif)
+        if (window.AndroidPrinter && typeof window.AndroidPrinter.printRawBase64 === 'function') {
+          printReceiptOrder(orderObj, 'KITCHEN');
+        } else {
+          updateReceiptTextAndVisibilitySync(orderObj, 'KITCHEN');
+        }
+        if (postPaySub) postPaySub.textContent = 'Struk dapur sudah dikirim otomatis ke antrean & printer.';
+      } else if (postPaySub) {
+        postPaySub.textContent = `Pesanan susulan (${orderDateStr}) langsung SELESAI — tidak masuk Dapur & tidak cetak struk dapur.`;
       }
 
       lastCompletedOrder = orderObj;
-      if (isPayLater) {
+      if (isSusulan) {
+        document.getElementById('post-pay-info').textContent =
+          `${orderObj.orderNumber} • SUSULAN (${orderDateStr}) • ${formatRp(total)} — Langsung Selesai`;
+      } else if (isPayLater) {
         document.getElementById('post-pay-info').textContent =
           `${orderObj.orderNumber} • OPEN BILL (${formatRp(total)}) — Belum Lunas`;
       } else {
@@ -2135,84 +2400,242 @@
     }
 
     let settlingOrderId = null;
-    let settlePayMethod = 'TUNAI';
+    let splitSelectedQty = {};
+
+    function getOrderPaidAmount(ord) {
+      if (Array.isArray(ord.payments) && ord.payments.length > 0) {
+        return ord.payments.reduce((s, p) => s + (Number(p.amount) || 0), 0);
+      }
+      return ord.paymentStatus === 'PAID' ? (Number(ord.total) || 0) : 0;
+    }
+
+    function getOrderRemainingAmount(ord) {
+      return Math.max(0, (Number(ord.total) || 0) - getOrderPaidAmount(ord));
+    }
+
+    function getOrderItemPaidQty(ord, idx) {
+      if (!Array.isArray(ord.settledQtyByIndex)) return 0;
+      return Number(ord.settledQtyByIndex[idx] || 0);
+    }
 
     function openSettleOrderModal(orderId) {
       const ord = appState.orders.find(o => o.id === orderId);
       if (!ord || ord.voided) return;
       settlingOrderId = orderId;
-      document.getElementById('settle-order-info').textContent =
-        `${ord.orderNumber}${ord.customerName ? ' (' + ord.customerName + ')' : ''} • Tagihan: ${formatRp(ord.total)}`;
-      document.getElementById('settle-cash-received').value = ord.total;
-      setSettleMethod('TUNAI');
-      updateSettleChangeDisplay();
+      splitSelectedQty = {};
+      if (!Array.isArray(ord.settledQtyByIndex)) {
+        ord.settledQtyByIndex = ord.items.map(() => 0);
+      }
+      ord.items.forEach((it, idx) => {
+        const remQty = Math.max(0, (it.qty || 1) - getOrderItemPaidQty(ord, idx));
+        splitSelectedQty[idx] = remQty;
+      });
+      renderSplitItemsList(ord);
+      updateSplitPaymentDefaults(ord);
       document.getElementById('settle-order-modal').classList.add('open');
     }
 
     function closeSettleOrderModal() {
       settlingOrderId = null;
+      splitSelectedQty = {};
       document.getElementById('settle-order-modal').classList.remove('open');
     }
 
-    function setSettleMethod(method) {
-      settlePayMethod = method;
-      document.getElementById('settle-method-cash').classList.toggle('active', method === 'TUNAI');
-      document.getElementById('settle-method-qris').classList.toggle('active', method === 'QRIS');
-      document.getElementById('settle-cash-panel').style.display = method === 'TUNAI' ? 'block' : 'none';
-      document.getElementById('settle-qris-panel').style.display = method === 'QRIS' ? 'block' : 'none';
+    function renderSplitItemsList(ord) {
+      const remTotal = getOrderRemainingAmount(ord);
+      const paidTotal = getOrderPaidAmount(ord);
+      document.getElementById('settle-order-info').textContent =
+        `${ord.orderNumber}${ord.customerName ? ' (' + ord.customerName + ')' : ''} • Sisa: ${formatRp(remTotal)}${paidTotal > 0 ? ' (Terbayar: ' + formatRp(paidTotal) + ')' : ''}`;
 
-      if (method === 'QRIS') {
-        const box = document.getElementById('settle-qris-preview');
+      const box = document.getElementById('split-items-list');
+      box.innerHTML = ord.items.map((it, idx) => {
+        const totalQty = it.qty || 1;
+        const paidQty = getOrderItemPaidQty(ord, idx);
+        const remQty = Math.max(0, totalQty - paidQty);
+        const selQty = Math.min(remQty, Math.max(0, Number(splitSelectedQty[idx] || 0)));
+        const checked = selQty > 0;
+        return `
+          <div class="flex-between" style="padding:6px 4px; border-bottom:1px dashed var(--border);">
+            <label style="display:flex; align-items:center; gap:8px; margin:0; cursor:${remQty > 0 ? 'pointer' : 'default'}; opacity:${remQty > 0 ? '1' : '0.45'};">
+              <input type="checkbox" style="width:20px; height:20px;" ${checked ? 'checked' : ''} ${remQty <= 0 ? 'disabled' : ''} onchange="toggleSplitItemCheck(${idx}, ${remQty}, this.checked)" />
+              <div>
+                <strong>${escapeHtml(it.name)}</strong> <span class="text-muted">(${formatRp(it.price)}/item • sisa ${remQty}/${totalQty})</span>
+              </div>
+            </label>
+            <div class="flex-gap">
+              <button type="button" class="qty-btn" ${selQty <= 0 ? 'disabled' : ''} onclick="stepSplitItemQty(${idx}, ${remQty}, -1)">-</button>
+              <span style="min-width:22px; text-align:center; font-weight:800;">${selQty}</span>
+              <button type="button" class="qty-btn" ${selQty >= remQty ? 'disabled' : ''} onclick="stepSplitItemQty(${idx}, ${remQty}, 1)">+</button>
+            </div>
+          </div>
+        `;
+      }).join('');
+    }
+
+    function toggleSplitItemCheck(idx, remQty, isChecked) {
+      splitSelectedQty[idx] = isChecked ? remQty : 0;
+      const ord = appState.orders.find(o => o.id === settlingOrderId);
+      if (!ord) return;
+      renderSplitItemsList(ord);
+      updateSplitPaymentDefaults(ord);
+    }
+
+    function stepSplitItemQty(idx, remQty, delta) {
+      const cur = Number(splitSelectedQty[idx] || 0);
+      splitSelectedQty[idx] = Math.min(remQty, Math.max(0, cur + delta));
+      const ord = appState.orders.find(o => o.id === settlingOrderId);
+      if (!ord) return;
+      renderSplitItemsList(ord);
+      updateSplitPaymentDefaults(ord);
+    }
+
+    function selectAllSplitItems() {
+      const ord = appState.orders.find(o => o.id === settlingOrderId);
+      if (!ord) return;
+      ord.items.forEach((it, idx) => {
+        const remQty = Math.max(0, (it.qty || 1) - getOrderItemPaidQty(ord, idx));
+        splitSelectedQty[idx] = remQty;
+      });
+      renderSplitItemsList(ord);
+      updateSplitPaymentDefaults(ord);
+    }
+
+    function getSplitSelectedTotal(ord) {
+      let sum = 0;
+      ord.items.forEach((it, idx) => {
+        const remQty = Math.max(0, (it.qty || 1) - getOrderItemPaidQty(ord, idx));
+        const selQty = Math.min(remQty, Math.max(0, Number(splitSelectedQty[idx] || 0)));
+        sum += selQty * (Number(it.price) || 0);
+      });
+      if (sum === 0) {
+        const allPaid = ord.items.every((it, idx) => getOrderItemPaidQty(ord, idx) >= (it.qty || 1));
+        if (allPaid) return getOrderRemainingAmount(ord);
+      }
+      return sum;
+    }
+
+    function updateSplitPaymentDefaults(ord) {
+      const target = getSplitSelectedTotal(ord);
+      document.getElementById('split-selected-total').textContent = formatRp(target);
+      document.getElementById('split-cash-amount').value = target;
+      document.getElementById('split-qris-amount').value = 0;
+      refreshSplitQrisBox(0);
+      updateSplitChange();
+    }
+
+    function onSplitMixedInput(source) {
+      const ord = appState.orders.find(o => o.id === settlingOrderId);
+      if (!ord) return;
+      const target = getSplitSelectedTotal(ord);
+      const cashEl = document.getElementById('split-cash-amount');
+      const qrisEl = document.getElementById('split-qris-amount');
+      let cashVal = Math.max(0, Number(cashEl.value) || 0);
+      let qrisVal = Math.max(0, Number(qrisEl.value) || 0);
+
+      if (source === 'cash') {
+        qrisVal = Math.max(0, target - cashVal);
+        qrisEl.value = qrisVal;
+      } else {
+        cashVal = Math.max(0, target - qrisVal);
+        cashEl.value = cashVal;
+      }
+      refreshSplitQrisBox(qrisVal);
+      updateSplitChange();
+    }
+
+    function setSplitAllCash() {
+      const ord = appState.orders.find(o => o.id === settlingOrderId);
+      if (!ord) return;
+      const target = getSplitSelectedTotal(ord);
+      document.getElementById('split-cash-amount').value = target;
+      document.getElementById('split-qris-amount').value = 0;
+      refreshSplitQrisBox(0);
+      updateSplitChange();
+    }
+
+    function setSplitAllQris() {
+      const ord = appState.orders.find(o => o.id === settlingOrderId);
+      if (!ord) return;
+      const target = getSplitSelectedTotal(ord);
+      document.getElementById('split-cash-amount').value = 0;
+      document.getElementById('split-qris-amount').value = target;
+      refreshSplitQrisBox(target);
+      updateSplitChange();
+    }
+
+    function addSplitCashNominal(amount) {
+      const cashEl = document.getElementById('split-cash-amount');
+      cashEl.value = (Number(cashEl.value) || 0) + amount;
+      updateSplitChange();
+    }
+
+    function refreshSplitQrisBox(qrisVal) {
+      const panel = document.getElementById('settle-qris-panel');
+      const box = document.getElementById('settle-qris-preview');
+      if (qrisVal > 0) {
+        panel.style.display = 'block';
         if (appState.profile.qrisDataUrl) {
-          box.innerHTML = `<img src="${appState.profile.qrisDataUrl}" alt="QRIS" style="max-width:210px; border-radius:10px; border:2px solid var(--border);" /><div class="text-muted mt-1">Tunjukkan QRIS ke pelanggan, lalu klik Konfirmasi Lunas</div>`;
+          box.innerHTML = `<img src="${appState.profile.qrisDataUrl}" alt="QRIS" style="max-width:190px; border-radius:10px; border:2px solid var(--border);" /><div class="text-muted mt-1">QRIS: <strong>${formatRp(qrisVal)}</strong></div>`;
         } else {
-          box.innerHTML = `<div class="text-muted">Gambar QRIS belum di-upload di tab <strong>Kelola</strong>.</div>`;
+          box.innerHTML = `<div class="text-muted">QRIS: <strong>${formatRp(qrisVal)}</strong> (upload gambar QRIS di tab Kelola)</div>`;
         }
+      } else {
+        panel.style.display = 'none';
       }
     }
 
-    function setExactSettleCash() {
+    function updateSplitChange() {
       const ord = appState.orders.find(o => o.id === settlingOrderId);
       if (!ord) return;
-      document.getElementById('settle-cash-received').value = ord.total;
-      updateSettleChangeDisplay();
-    }
-
-    function addSettleCashNominal(amount) {
-      const cur = Number(document.getElementById('settle-cash-received').value) || 0;
-      document.getElementById('settle-cash-received').value = cur + amount;
-      updateSettleChangeDisplay();
-    }
-
-    function updateSettleChangeDisplay() {
-      const ord = appState.orders.find(o => o.id === settlingOrderId);
-      if (!ord) return;
-      const received = Number(document.getElementById('settle-cash-received').value) || 0;
-      const change = Math.max(0, received - ord.total);
+      const target = getSplitSelectedTotal(ord);
+      const cashVal = Math.max(0, Number(document.getElementById('split-cash-amount').value) || 0);
+      const qrisVal = Math.max(0, Number(document.getElementById('split-qris-amount').value) || 0);
+      const change = Math.max(0, (cashVal + qrisVal) - target);
       document.getElementById('settle-change-label').textContent = formatRp(change);
     }
 
     function confirmSettleOrder() {
       const ord = appState.orders.find(o => o.id === settlingOrderId);
       if (!ord) return;
+      const target = getSplitSelectedTotal(ord);
+      const cashInput = Math.max(0, Number(document.getElementById('split-cash-amount').value) || 0);
+      const qrisInput = Math.max(0, Number(document.getElementById('split-qris-amount').value) || 0);
 
-      let cashReceived = ord.total;
-      let change = 0;
-      if (settlePayMethod === 'TUNAI') {
-        cashReceived = Number(document.getElementById('settle-cash-received').value) || 0;
-        if (cashReceived < ord.total) {
-          showToast('Uang tunai yang diterima kurang dari total tagihan.');
-          return;
-        }
-        change = cashReceived - ord.total;
+      if (target <= 0) {
+        showToast('Pilih minimal 1 item untuk dibayar.');
+        return;
+      }
+      if (cashInput + qrisInput < target) {
+        showToast('Total pembayaran Cash + QRIS kurang dari tagihan terpilih.');
+        return;
       }
 
-      ord.payMethod = settlePayMethod;
-      ord.paymentStatus = 'PAID';
-      ord.cashReceived = cashReceived;
+      const change = Math.max(0, (cashInput + qrisInput) - target);
+      const cashNet = Math.max(0, cashInput - change);
+      const now = Date.now();
+      ord.payments = Array.isArray(ord.payments) ? ord.payments : [];
+      if (cashNet > 0) ord.payments.push({ method: 'TUNAI', amount: cashNet, at: now });
+      if (qrisInput > 0) ord.payments.push({ method: 'QRIS', amount: qrisInput, at: now });
+
+      if (!Array.isArray(ord.settledQtyByIndex)) ord.settledQtyByIndex = ord.items.map(() => 0);
+      ord.items.forEach((it, idx) => {
+        const remQty = Math.max(0, (it.qty || 1) - getOrderItemPaidQty(ord, idx));
+        const selQty = Math.min(remQty, Math.max(0, Number(splitSelectedQty[idx] || 0)));
+        ord.settledQtyByIndex[idx] = getOrderItemPaidQty(ord, idx) + selQty;
+      });
+
+      const allItemsSettled = ord.items.every((it, idx) => getOrderItemPaidQty(ord, idx) >= (it.qty || 1));
+      const paidTotal = getOrderPaidAmount(ord);
+      const isFullyPaid = allItemsSettled || paidTotal >= (Number(ord.total) || 0);
+
+      ord.paymentStatus = isFullyPaid ? 'PAID' : 'UNPAID';
+      if (cashNet > 0 && qrisInput > 0) ord.payMethod = 'CAMPUR';
+      else if (qrisInput > 0) ord.payMethod = 'QRIS';
+      else ord.payMethod = 'TUNAI';
+      ord.cashReceived = cashInput;
       ord.change = change;
-      ord.paidAt = Date.now();
-      ord.updatedAt = Date.now();
+      ord.paidAt = now;
+      ord.updatedAt = now;
 
       saveState();
       updateHeaderUI();
@@ -2222,7 +2645,7 @@
       closeSettleOrderModal();
       lastCompletedOrder = ord;
       document.getElementById('post-pay-info').textContent =
-        `${ord.orderNumber} LUNAS • Total ${formatRp(ord.total)}${settlePayMethod === 'TUNAI' ? ' • Kembalian ' + formatRp(change) : ' (QRIS)'}`;
+        `${ord.orderNumber} ${isFullyPaid ? 'LUNAS' : 'SEBAGIAN (OPEN BILL)'} • Dibayar ${formatRp(target)}${change > 0 ? ' • Kembalian ' + formatRp(change) : ''}`;
       document.getElementById('post-pay-modal').classList.add('open');
       triggerBackgroundSync();
     }
@@ -2353,8 +2776,10 @@
       const newExpId = 'exp_' + now + '_' + Math.random().toString(36).slice(2, 6);
       if (appState.deletedExpenseIds) delete appState.deletedExpenseIds[newExpId];
 
+      const activeShiftForExp = getActiveShift();
       appState.expenses.unshift({
         id: newExpId,
+        shiftId: (activeShiftForExp && dateStr === activeShiftForExp.businessDate) ? activeShiftForExp.id : '',
         dateStr,
         createdAt: now,
         updatedAt: now,
@@ -2406,8 +2831,19 @@
       const subtotalGross = validOrders.reduce((s, o) => s + (o.subtotal || o.total), 0);
       const totalDiscount = validOrders.reduce((s, o) => s + (o.discount || 0), 0);
       const netSales = validOrders.reduce((s, o) => s + o.total, 0);
-      const cashSales = validOrders.filter(o => o.payMethod === 'TUNAI').reduce((s, o) => s + o.total, 0);
-      const qrisSales = validOrders.filter(o => o.payMethod === 'QRIS').reduce((s, o) => s + o.total, 0);
+      let cashSales = 0;
+      let qrisSales = 0;
+      validOrders.forEach(o => {
+        if (Array.isArray(o.payments) && o.payments.length > 0) {
+          o.payments.forEach(p => {
+            if (p.method === 'TUNAI') cashSales += (Number(p.amount) || 0);
+            if (p.method === 'QRIS') qrisSales += (Number(p.amount) || 0);
+          });
+        } else {
+          if (o.payMethod === 'TUNAI') cashSales += o.total;
+          if (o.payMethod === 'QRIS') qrisSales += o.total;
+        }
+      });
 
       const totalHpp = validOrders.reduce((s, o) => {
         return s + o.items.reduce((is, it) => is + ((it.hpp || 0) * it.qty), 0);
@@ -2531,6 +2967,20 @@
         ? `Est. Uang Fisik Laci: ${formatRp(ds.drawerEstimate)}`
         : `Selisih Kas Tunai - Biaya: ${formatRp(ds.cashSales - ds.totalExpenses)}`;
 
+      const activeShift = getActiveShift();
+      const shiftSumEl = document.getElementById('shift-status-summary');
+      const btnOpen = document.getElementById('btn-open-shift-modal');
+      const btnClose = document.getElementById('btn-close-shift-modal');
+      if (shiftSumEl) {
+        if (activeShift) {
+          shiftSumEl.innerHTML = `Aktif: <strong>${escapeHtml(activeShift.businessDate)}</strong> • Owner: <strong>${escapeHtml(activeShift.ownerName)}</strong> • Karyawan: <strong>${escapeHtml(activeShift.staffName)}</strong>`;
+        } else {
+          shiftSumEl.textContent = 'Belum ada shift aktif. Klik Open Kasir untuk memulai shift baru (termasuk yang tembus jam 00.00).';
+        }
+      }
+      if (btnOpen) btnOpen.disabled = !!activeShift;
+      if (btnClose) btnClose.disabled = !activeShift;
+      renderShiftHistoryTable();
       renderSalesLineChart();
 
       const expBody = document.getElementById('expense-list-tbody');
@@ -2597,7 +3047,7 @@
         const dt = new Date(o.createdAt).toLocaleString('id-ID', { day:'2-digit', month:'2-digit', hour:'2-digit', minute:'2-digit' });
         return `
           <tr style="${o.voided ? 'opacity:0.55; background:var(--danger-bg);' : ''}">
-            <td><strong>${escapeHtml(o.orderNumber)}</strong></td>
+            <td><strong>${escapeHtml(o.orderNumber)}</strong>${o.isSusulan ? ' <span class="badge-count" style="background:var(--muted);font-size:10px;padding:1px 6px;">SUSULAN</span>' : ''}</td>
             <td>${dt}</td>
             <td>${escapeHtml(o.orderType)}</td>
             <td>${escapeHtml(o.cashierName)}</td>
@@ -3105,10 +3555,265 @@
       wsMenu['!cols'] = [{ wch: 28 }, { wch: 16 }, { wch: 14 }, { wch: 18 }, { wch: 16 }, { wch: 18 }];
       XLSX.utils.book_append_sheet(wb, wsMenu, 'Penjualan Per Menu');
 
+      const shiftRows = [
+        ['Tanggal Bisnis', 'Owner', 'Karyawan', 'Waktu Buka', 'Waktu Tutup', 'Modal Awal (Rp)', 'Cash Sistem (Rp)', 'Cash Fisik (Rp)', 'Selisih Cash (Rp)', 'QR Sistem (Rp)', 'QR Masuk (Rp)', 'Selisih QR (Rp)', 'Pengeluaran (Rp)', 'Selisih Total (Rp)', 'Status', 'Catatan']
+      ];
+      (appState.shifts || []).forEach(s => {
+        shiftRows.push([
+          s.businessDate || '-',
+          s.ownerName || '-',
+          s.staffName || '-',
+          s.openedAt ? new Date(s.openedAt).toLocaleString('id-ID') : '-',
+          s.closedAt ? new Date(s.closedAt).toLocaleString('id-ID') : 'MASIH BUKA',
+          s.openingCash || 0,
+          s.cashSystem || 0,
+          s.cashPhysical || 0,
+          s.cashDiff || 0,
+          s.qrSystem || 0,
+          s.qrActual || 0,
+          s.qrDiff || 0,
+          s.expensesTotal || 0,
+          s.totalDiff || 0,
+          s.reconStatus || 'OPEN',
+          s.note || ''
+        ]);
+      });
+      const wsShift = XLSX.utils.aoa_to_sheet(shiftRows);
+      wsShift['!cols'] = [{ wch: 14 }, { wch: 12 }, { wch: 14 }, { wch: 18 }, { wch: 18 }, { wch: 15 }, { wch: 15 }, { wch: 15 }, { wch: 15 }, { wch: 14 }, { wch: 14 }, { wch: 14 }, { wch: 15 }, { wch: 15 }, { wch: 18 }, { wch: 30 }];
+      XLSX.utils.book_append_sheet(wb, wsShift, 'Rekap Shift');
+
       const tag = ds.mode === 'daily' ? ds.dateFilter : (ds.mode === 'monthly' ? ds.monthFilter : 'Semua');
       const filename = `Laporan-Keuangan-${shopName.replace(/\s+/g, '-')}-${tag}.xlsx`;
       XLSX.writeFile(wb, filename);
       showToast('File Excel (.xlsx) berhasil diunduh!');
+    }
+
+    function computeShiftTotals(shift) {
+      const bizDate = shift.businessDate;
+      const shiftOrders = appState.orders.filter(o => !o.voided && !isOrderUnpaid(o) && (
+        (shift.id && o.shiftId === shift.id) || (!o.shiftId && o.dateStr === bizDate)
+      ));
+      let cashSystem = 0;
+      let qrSystem = 0;
+      shiftOrders.forEach(o => {
+        if (Array.isArray(o.payments) && o.payments.length > 0) {
+          o.payments.forEach(p => {
+            if (p.method === 'TUNAI') cashSystem += (Number(p.amount) || 0);
+            if (p.method === 'QRIS') qrSystem += (Number(p.amount) || 0);
+          });
+        } else {
+          if (o.payMethod === 'TUNAI') cashSystem += (o.total || 0);
+          if (o.payMethod === 'QRIS') qrSystem += (o.total || 0);
+        }
+      });
+      const shiftExpenses = (appState.expenses || []).filter(e => (
+        (shift.id && e.shiftId === shift.id) || (!e.shiftId && e.dateStr === bizDate)
+      ));
+      const expensesTotal = shiftExpenses.reduce((s, e) => s + (e.amount || 0), 0);
+      const openingCash = Number(shift.openingCash || 0);
+      const expectedCashInDrawer = openingCash + cashSystem - expensesTotal;
+      return {
+        txCount: shiftOrders.length,
+        cashSystem,
+        qrSystem,
+        salesSystem: cashSystem + qrSystem,
+        expensesTotal,
+        openingCash,
+        expectedCashInDrawer
+      };
+    }
+
+    function openShiftModal() {
+      const existing = getActiveShift();
+      if (existing) {
+        showToast(`Shift ${existing.businessDate} (${existing.ownerName}) masih terbuka. Tutup kasir dulu sebelum buka shift baru.`);
+        return;
+      }
+      const calDate = getCalendarTodayStr();
+      const user = getActiveUser();
+      document.getElementById('shift-business-date').value = calDate;
+      document.getElementById('shift-staff-input').value = user.role !== 'Owner' ? user.name : 'Kasir 1';
+      document.getElementById('shift-opening-cash-input').value = appState.openingCashByDate[calDate] || 265000;
+      document.getElementById('open-shift-modal').classList.add('open');
+    }
+
+    function closeOpenShiftModal() {
+      document.getElementById('open-shift-modal').classList.remove('open');
+    }
+
+    function confirmOpenShift() {
+      const businessDate = document.getElementById('shift-business-date').value || getCalendarTodayStr();
+      const ownerName = document.getElementById('shift-owner-select').value || 'Owner';
+      const staffName = (document.getElementById('shift-staff-input').value || 'Kasir').trim();
+      const openingCash = Math.max(0, Number(document.getElementById('shift-opening-cash-input').value) || 0);
+
+      const shift = {
+        id: 'sh_' + Date.now() + '_' + Math.random().toString(36).slice(2, 5),
+        businessDate,
+        ownerName,
+        staffName,
+        openingCash,
+        openedAt: Date.now(),
+        updatedAt: Date.now(),
+        status: 'OPEN',
+        reconStatus: 'OPEN'
+      };
+
+      appState.shifts = appState.shifts || [];
+      appState.shifts.unshift(shift);
+      appState.activeShiftId = shift.id;
+      appState.openingCashByDate[businessDate] = openingCash;
+
+      document.getElementById('laci-filter-date').value = businessDate;
+      document.getElementById('exp-date-input').value = businessDate;
+
+      saveState();
+      updateHeaderUI();
+      renderLaciTab();
+      triggerBackgroundSync();
+      closeOpenShiftModal();
+      showToast(`Shift ${businessDate} dibuka oleh ${ownerName} (Modal ${formatRp(openingCash)}).`);
+    }
+
+    function openCloseShiftModal() {
+      const shift = getActiveShift();
+      if (!shift) {
+        showToast('Tidak ada shift yang sedang terbuka.');
+        return;
+      }
+      const t = computeShiftTotals(shift);
+      document.getElementById('close-shift-summary').innerHTML = `
+        <div><strong>Tanggal Bisnis:</strong> ${escapeHtml(shift.businessDate)} • <strong>Owner:</strong> ${escapeHtml(shift.ownerName)} • <strong>Karyawan:</strong> ${escapeHtml(shift.staffName)}</div>
+        <div class="mt-1">Modal Awal Laci: <strong>${formatRp(t.openingCash)}</strong> • Pengeluaran/Kasbon: <strong style="color:var(--danger);">-${formatRp(t.expensesTotal)}</strong></div>
+        <div>Sistem — Cash: <strong>${formatRp(t.cashSystem)}</strong> | QRIS: <strong>${formatRp(t.qrSystem)}</strong> | Total Transaksi: <strong>${formatRp(t.salesSystem)}</strong></div>
+        <div class="mt-1" style="color:var(--primary);">Estimasi Cash Seharusnya di Laci (di luar modal): <strong>${formatRp(t.cashSystem - t.expensesTotal)}</strong></div>
+      `;
+      document.getElementById('close-cash-physical').value = Math.max(0, t.cashSystem - t.expensesTotal);
+      document.getElementById('close-qr-actual').value = t.qrSystem;
+      document.getElementById('close-shift-note').value = '';
+      updateCloseShiftRecon();
+      document.getElementById('close-shift-modal').classList.add('open');
+    }
+
+    function closeCloseShiftModal() {
+      document.getElementById('close-shift-modal').classList.remove('open');
+    }
+
+    function updateCloseShiftRecon() {
+      const shift = getActiveShift();
+      if (!shift) return;
+      const t = computeShiftTotals(shift);
+      const cashPhysical = Math.max(0, Number(document.getElementById('close-cash-physical').value) || 0);
+      const qrActual = Math.max(0, Number(document.getElementById('close-qr-actual').value) || 0);
+
+      const cashSystemNet = t.cashSystem - t.expensesTotal;
+      const cashDiff = cashPhysical - cashSystemNet;
+      const qrDiff = qrActual - t.qrSystem;
+      const totalDiff = (cashPhysical + qrActual) - (cashSystemNet + t.qrSystem);
+
+      let statusText = 'KLOP';
+      let statusColor = 'var(--success)';
+      if (totalDiff === 0 && (cashDiff !== 0 || qrDiff !== 0)) {
+        statusText = 'KLOP (Beda Metode Cash/QRIS)';
+        statusColor = 'var(--warning)';
+      } else if (totalDiff > 0) {
+        statusText = 'LEBIH';
+        statusColor = 'var(--warning)';
+      } else if (totalDiff < 0) {
+        statusText = 'KURANG';
+        statusColor = 'var(--danger)';
+      }
+
+      document.getElementById('close-shift-recon-box').innerHTML = `
+        <div>Selisih Cash: <strong>${formatRp(cashDiff)}</strong> • Selisih QRIS: <strong>${formatRp(qrDiff)}</strong></div>
+        <div class="mt-1" style="font-size:16px;">Selisih Total Gabungan: <strong style="color:${statusColor};">${formatRp(totalDiff)} (${statusText})</strong></div>
+      `;
+    }
+
+    function confirmCloseShift() {
+      const shift = getActiveShift();
+      if (!shift) return;
+      const t = computeShiftTotals(shift);
+      const cashPhysical = Math.max(0, Number(document.getElementById('close-cash-physical').value) || 0);
+      const qrActual = Math.max(0, Number(document.getElementById('close-qr-actual').value) || 0);
+      const note = (document.getElementById('close-shift-note').value || '').trim();
+
+      const cashSystemNet = t.cashSystem - t.expensesTotal;
+      const cashDiff = cashPhysical - cashSystemNet;
+      const qrDiff = qrActual - t.qrSystem;
+      const totalDiff = (cashPhysical + qrActual) - (cashSystemNet + t.qrSystem);
+
+      let reconStatus = 'KLOP';
+      if (totalDiff === 0 && (cashDiff !== 0 || qrDiff !== 0)) {
+        reconStatus = 'KLOP (Beda Metode)';
+      } else if (totalDiff > 0) {
+        reconStatus = 'LEBIH';
+      } else if (totalDiff < 0) {
+        reconStatus = 'KURANG';
+      }
+
+      if (totalDiff !== 0 && !note) {
+        showToast('Ada selisih total gabungan. Isi catatan alasan terlebih dahulu.');
+        return;
+      }
+
+      shift.status = 'CLOSED';
+      shift.closedAt = Date.now();
+      shift.updatedAt = Date.now();
+      shift.cashSystem = t.cashSystem;
+      shift.cashPhysical = cashPhysical;
+      shift.cashDiff = cashDiff;
+      shift.qrSystem = t.qrSystem;
+      shift.qrActual = qrActual;
+      shift.qrDiff = qrDiff;
+      shift.expensesTotal = t.expensesTotal;
+      shift.totalDiff = totalDiff;
+      shift.reconStatus = reconStatus;
+      shift.note = note;
+
+      appState.activeShiftId = '';
+      saveState();
+      updateHeaderUI();
+      renderLaciTab();
+      triggerBackgroundSync();
+      closeCloseShiftModal();
+      showToast(`Kasir ditutup (${reconStatus}).`);
+    }
+
+    function renderShiftHistoryTable() {
+      const tbody = document.getElementById('shift-history-tbody');
+      if (!tbody) return;
+      const shifts = appState.shifts || [];
+      if (shifts.length === 0) {
+        tbody.innerHTML = '<tr><td colspan="12" class="text-muted">Belum ada riwayat Open &amp; Tutup Kasir.</td></tr>';
+        return;
+      }
+      tbody.innerHTML = shifts.map(s => {
+        const isOpen = s.status === 'OPEN';
+        const t = isOpen ? computeShiftTotals(s) : null;
+        const cashSys = isOpen ? t.cashSystem : (s.cashSystem || 0);
+        const qrSys = isOpen ? t.qrSystem : (s.qrSystem || 0);
+        const expTot = isOpen ? t.expensesTotal : (s.expensesTotal || 0);
+        const diffTot = isOpen ? 0 : (s.totalDiff || 0);
+        const st = isOpen ? 'OPEN' : (s.reconStatus || 'CLOSED');
+        const stColor = isOpen ? 'var(--primary)' : (st === 'KLOP' ? 'var(--success)' : (st === 'KURANG' ? 'var(--danger)' : 'var(--warning)'));
+        return `
+          <tr>
+            <td><strong>${escapeHtml(s.businessDate || '-')}</strong></td>
+            <td>${escapeHtml(s.ownerName || '-')}</td>
+            <td>${escapeHtml(s.staffName || '-')}</td>
+            <td>${formatRp(s.openingCash || 0)}</td>
+            <td>${formatRp(cashSys)}</td>
+            <td>${isOpen ? '-' : formatRp(s.cashPhysical || 0)}</td>
+            <td>${formatRp(qrSys)}</td>
+            <td>${isOpen ? '-' : formatRp(s.qrActual || 0)}</td>
+            <td style="color:var(--danger);">${formatRp(expTot)}</td>
+            <td style="font-weight:800; color:${stColor};">${isOpen ? '-' : formatRp(diffTot)}</td>
+            <td><strong style="color:${stColor};">${escapeHtml(st)}</strong></td>
+            <td>${escapeHtml(s.note || '-')}</td>
+          </tr>
+        `;
+      }).join('');
     }
 
     function exportLaciCSV() {
@@ -3887,6 +4592,13 @@
     /* ==================== TAB KELOLA (QRIS, MENU, USER, PIN, BACKUP) ==================== */
     function renderKelolaTab() {
       document.getElementById('device-code-input').value = appState.deviceCode || 'TAB1';
+      const prefInp = document.getElementById('custom-prefix-input');
+      if (prefInp) {
+        const brKey = (appState.profile.branchName || 'Cabang Utama').trim().toUpperCase();
+        const byBr = appState.profile.orderPrefixByBranch || {};
+        prefInp.value = byBr[brKey] || appState.profile.customOrderPrefix || '';
+      }
+      updatePrefixPreview();
       document.getElementById('lock-on-start-chk').checked = !!appState.lockOnStart;
 
       const qrisDiv = document.getElementById('qris-manage-preview');
@@ -4526,6 +5238,66 @@
       }
     }
 
+    function getOrderMonthKey(order) {
+      if (order && typeof order.dateStr === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(order.dateStr)) {
+        return order.dateStr.slice(0, 7);
+      }
+      const d = new Date(order && order.createdAt ? order.createdAt : Date.now());
+      return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+    }
+
+    function getExpenseMonthKey(exp) {
+      if (exp && typeof exp.dateStr === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(exp.dateStr)) {
+        return exp.dateStr.slice(0, 7);
+      }
+      const d = new Date(exp && exp.createdAt ? exp.createdAt : Date.now());
+      return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+    }
+
+    function collectActiveMonthKeys() {
+      const keys = new Set([getThisMonthStr()]);
+      (appState.orders || []).forEach(o => keys.add(getOrderMonthKey(o)));
+      (appState.expenses || []).forEach(e => keys.add(getExpenseMonthKey(e)));
+      const metaMonths = (appState.cloudMeta && Array.isArray(appState.cloudMeta.months)) ? appState.cloudMeta.months : [];
+      metaMonths.forEach(m => { if (/^\d{4}-\d{2}$/.test(m)) keys.add(m); });
+      return Array.from(keys).sort();
+    }
+
+    async function writeDocsInBatches(colRef, docsArr, mergeFlag) {
+      const chunkSize = 350;
+      for (let i = 0; i < docsArr.length; i += chunkSize) {
+        const batch = fbDb.batch();
+        const slice = docsArr.slice(i, i + chunkSize);
+        slice.forEach(item => {
+          if (!item || !item.id) return;
+          batch.set(colRef.doc(String(item.id)), item, { merge: !!mergeFlag });
+        });
+        await batch.commit();
+      }
+    }
+
+    function exportCurrentMonthBackupJSON() {
+      const mk = getThisMonthStr();
+      const monthOrders = (appState.orders || []).filter(o => getOrderMonthKey(o) === mk);
+      const monthExpenses = (appState.expenses || []).filter(e => getExpenseMonthKey(e) === mk);
+      const payload = {
+        month: mk,
+        exportedAt: new Date().toISOString(),
+        ordersCount: monthOrders.length,
+        expensesCount: monthExpenses.length,
+        orders: monthOrders,
+        expenses: monthExpenses
+      };
+      const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `APOS-Backup-${mk}.json`;
+      a.click();
+      URL.revokeObjectURL(url);
+      showToast(`Backup bulan ${mk} diunduh (${monthOrders.length} order).`);
+    }
+
     async function syncTwoWayNow(manualToast) {
       if (!currentOwnerUser || !fbDb) {
         if (manualToast) showToast('Login Email Owner terlebih dahulu untuk sinkronisasi cloud.');
@@ -4536,8 +5308,12 @@
 
       try {
         const snap = await docRef.get();
+        let remoteMetaMonths = [];
+        let legacyRemoteOrders = [];
+        let legacyRemoteExpenses = [];
+
         if (snap.exists) {
-          const remote = snap.data();
+          const remote = snap.data() || {};
 
           if (remote.profile && (remote.profile.updatedAt || 0) > (appState.profile.updatedAt || 0)) {
             appState.profile = { ...appState.profile, ...remote.profile };
@@ -4549,17 +5325,99 @@
 
           appState.menu = mergeByIdAndUpdatedAt(appState.menu, remote.menu, appState.deletedMenuIds);
           appState.users = mergeByIdAndUpdatedAt(appState.users, remote.users, appState.deletedUserIds);
-          appState.orders = mergeByIdAndUpdatedAt(appState.orders, remote.orders)
-            .sort((a, b) => b.createdAt - a.createdAt)
-            .slice(0, 1000);
-          appState.expenses = mergeByIdAndUpdatedAt(appState.expenses, remote.expenses, appState.deletedExpenseIds)
-            .sort((a, b) => b.createdAt - a.createdAt)
-            .slice(0, 1000);
           appState.voidLogs = mergeByIdAndUpdatedAt(appState.voidLogs, remote.voidLogs)
-            .sort((a, b) => b.voidedAt - a.voidedAt);
+            .sort((a, b) => (b.voidedAt || 0) - (a.voidedAt || 0))
+            .slice(0, 500);
           appState.openingCashByDate = { ...(remote.openingCashByDate || {}), ...(appState.openingCashByDate || {}) };
+          if (Array.isArray(remote.shifts) && remote.shifts.length > 0) {
+            appState.shifts = mergeByIdAndUpdatedAt(appState.shifts, remote.shifts)
+              .sort((a, b) => (b.openedAt || 0) - (a.openedAt || 0))
+              .slice(0, 200);
+          }
+          if (!appState.activeShiftId && remote.activeShiftId) {
+            appState.activeShiftId = remote.activeShiftId;
+          }
+
+          if (remote.cloudMeta && Array.isArray(remote.cloudMeta.months)) {
+            remoteMetaMonths = remote.cloudMeta.months;
+          }
+          if (Array.isArray(remote.orders) && remote.orders.length > 0) {
+            legacyRemoteOrders = remote.orders;
+          }
+          if (Array.isArray(remote.expenses) && remote.expenses.length > 0) {
+            legacyRemoteExpenses = remote.expenses;
+          }
         }
 
+        const monthKeys = Array.from(new Set([
+          ...collectActiveMonthKeys(),
+          ...remoteMetaMonths
+        ])).filter(m => /^\d{4}-\d{2}$/.test(m)).sort();
+
+        const recentMonths = monthKeys.slice(-3);
+        const cloudOrdersMap = new Map();
+        const cloudExpensesMap = new Map();
+
+        legacyRemoteOrders.forEach(o => { if (o && o.id) cloudOrdersMap.set(o.id, o); });
+        legacyRemoteExpenses.forEach(e => { if (e && e.id) cloudExpensesMap.set(e.id, e); });
+
+        for (const mk of recentMonths) {
+          const [oSnap, eSnap] = await Promise.all([
+            docRef.collection('orders_' + mk).get(),
+            docRef.collection('expenses_' + mk).get()
+          ]);
+          oSnap.docs.forEach(d => {
+            const data = d.data();
+            if (data && data.id) cloudOrdersMap.set(data.id, data);
+          });
+          eSnap.docs.forEach(d => {
+            const data = d.data();
+            if (data && data.id) cloudExpensesMap.set(data.id, data);
+          });
+        }
+
+        const mergedOrders = mergeByIdAndUpdatedAt(appState.orders, Array.from(cloudOrdersMap.values()))
+          .sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+        const mergedExpenses = mergeByIdAndUpdatedAt(appState.expenses, Array.from(cloudExpensesMap.values()), appState.deletedExpenseIds)
+          .sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+
+        // Kelompokkan per bulan lalu tulis sebagai dokumen terpisah (bebas limit 1 MB & >1.000 item)
+        const ordersByMonth = new Map();
+        mergedOrders.forEach(o => {
+          const mk = getOrderMonthKey(o);
+          if (!ordersByMonth.has(mk)) ordersByMonth.set(mk, []);
+          ordersByMonth.get(mk).push(o);
+        });
+
+        const expensesByMonth = new Map();
+        mergedExpenses.forEach(e => {
+          const mk = getExpenseMonthKey(e);
+          if (!expensesByMonth.has(mk)) expensesByMonth.set(mk, []);
+          expensesByMonth.get(mk).push(e);
+        });
+
+        const allWriteMonths = Array.from(new Set([
+          ...ordersByMonth.keys(),
+          ...expensesByMonth.keys(),
+          getThisMonthStr()
+        ])).sort();
+
+        for (const mk of allWriteMonths) {
+          const mOrders = ordersByMonth.get(mk) || [];
+          const mExpenses = expensesByMonth.get(mk) || [];
+          if (mOrders.length > 0) {
+            await writeDocsInBatches(docRef.collection('orders_' + mk), mOrders, true);
+          }
+          if (mExpenses.length > 0) {
+            await writeDocsInBatches(docRef.collection('expenses_' + mk), mExpenses, true);
+          }
+        }
+
+        appState.orders = mergedOrders;
+        appState.expenses = mergedExpenses;
+        appState.cloudMeta = { months: allWriteMonths, updatedAt: Date.now() };
+
+        // Simpan dokumen root ringan (tanpa menumpuk array orders/expenses besar agar backup Firebase Console tidak nge-hang)
         await docRef.set({
           ownerEmail: currentOwnerUser.email,
           profile: appState.profile,
@@ -4568,16 +5426,22 @@
           deletedMenuIds: appState.deletedMenuIds || {},
           deletedUserIds: appState.deletedUserIds || {},
           deletedExpenseIds: appState.deletedExpenseIds || {},
-          orders: appState.orders.slice(0, 1000),
-          expenses: (appState.expenses || []).slice(0, 1000),
-          voidLogs: appState.voidLogs,
+          orders: [],
+          expenses: [],
+          voidLogs: (appState.voidLogs || []).slice(0, 200),
           openingCashByDate: appState.openingCashByDate,
+          shifts: (appState.shifts || []).slice(0, 200),
+          activeShiftId: appState.activeShiftId || '',
+          cloudMeta: appState.cloudMeta,
           lastSyncedAt: Date.now()
         }, { merge: true });
 
         saveState();
         updateHeaderUI();
         renderMenuGrid();
+        if (document.getElementById('tab-dapur').classList.contains('active')) {
+          renderDapurTab();
+        }
         if (document.getElementById('tab-laci').classList.contains('active')) {
           renderLaciTab();
         }
@@ -4588,7 +5452,7 @@
         const t = new Date().toLocaleTimeString('id-ID');
         const lbl = document.getElementById('last-sync-time');
         if (lbl) lbl.textContent = 'Terakhir sinkron: ' + t;
-        if (manualToast) showToast('Sinkronisasi 2-arah berhasil (' + t + ')');
+        if (manualToast) showToast('Sinkronisasi 2-arah per bulan berhasil (' + t + ')');
       } catch (e) {
         console.error('Sync error:', e);
         setSyncPill('', '● Gagal Sinkron');
