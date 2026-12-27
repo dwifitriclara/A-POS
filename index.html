@@ -5098,16 +5098,21 @@
         document.getElementById('fb-init-status').textContent = 'Status SDK: Siap (' + (cfg.projectId || 'OK') + ')';
 
         fbAuth.onAuthStateChanged((user) => {
-          currentOwnerUser = user;
-          updateCloudAuthUI();
-          if (user) {
+        currentOwnerUser = user;
+        updateCloudAuthUI();
+        clearInterval(syncIntervalId);
+        syncIntervalId = null;
+
+        if (user) {
+          const AUTO_SYNC_MS = 60 * 60 * 1000;
+          const runGuardedSync = () => {
+            if (document.hidden || !navigator.onLine || isSyncInProgress) return;
             syncTwoWayNow(false);
-            clearInterval(syncIntervalId);
-            syncIntervalId = setInterval(() => syncTwoWayNow(false), 15000);
-          } else {
-            clearInterval(syncIntervalId);
-          }
-        });
+          };
+          syncTwoWayNow(false);
+          syncIntervalId = setInterval(runGuardedSync, AUTO_SYNC_MS);
+        }
+      });
       } catch (e) {
         document.getElementById('fb-init-status').textContent = 'Config error: ' + e.message;
       }
